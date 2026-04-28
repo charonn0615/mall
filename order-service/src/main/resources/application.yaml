@@ -1,0 +1,12 @@
+server:
+  port: 8084
+hm:
+  db:
+    database: hm-trade
+  swagger:
+    title: "黑马商城交替服务接口文档"
+    desc: "黑马商城交易服务接口文档"
+    package: com.hmall.trade.controller
+feign:
+  okhttp:
+    enabled: true
