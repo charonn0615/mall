@@ -30,6 +30,15 @@ agent:
   rate-limit-per-minute: ${AGENT_RATE_LIMIT_PER_MINUTE:60}
   # 进程内并发保护只负责单实例兜底，多实例全局限流应在网关/共享 Redis 配置。
   max-concurrent-sessions: ${AGENT_MAX_CONCURRENT_SESSIONS:4}
+  # 订单草稿只保存短时间的服务端快照，默认 30 分钟，确认前必须重新核价。
+  order-draft-ttl-seconds: ${AGENT_ORDER_DRAFT_TTL_SECONDS:1800}
+  # 以下两个上限用于阻止异常请求生成超大草稿；订单服务仍需执行自己的业务校验。
+  order-draft-max-items: ${AGENT_ORDER_DRAFT_MAX_ITEMS:50}
+  order-draft-max-quantity: ${AGENT_ORDER_DRAFT_MAX_QUANTITY:99}
+  # 确认期间的分布式互斥锁租约，不能替代订单服务的数据库幂等约束。
+  order-draft-confirmation-lock-seconds: ${AGENT_ORDER_DRAFT_CONFIRMATION_LOCK_SECONDS:120}
+  # 第二阶段默认关闭；打开前必须完成确认式下单集成评审和回归。
+  confirmed-order-enabled: ${AGENT_CONFIRMED_ORDER_ENABLED:false}
 
 management:
   endpoints:

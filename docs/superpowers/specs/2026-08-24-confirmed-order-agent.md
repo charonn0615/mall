@@ -202,8 +202,12 @@ agent:order-draft:{userId}:{draftId}
 |---|---:|---|
 | `DRAFT_NOT_FOUND` | 404 | 草稿不存在 |
 | `DRAFT_FORBIDDEN` | 403 | 草稿不属于当前用户 |
+| `DRAFT_INVALID` | 400 | 草稿标识、来源、支付类型或快照字段无效 |
+| `DRAFT_CORRUPTED` | 500 | Redis 草稿元数据与 JSON 快照不一致 |
+| `DRAFT_UNAVAILABLE` | 503 | 草稿 Redis 存储暂时不可用 |
 | `DRAFT_EXPIRED` | 409 | 草稿已过期 |
 | `DRAFT_INVALID_STATE` | 409 | 当前状态不允许该动作 |
+| `DRAFT_CONCURRENT` | 409 | 草稿正在被其他请求处理或版本已变化 |
 | `CONFIRMATION_REQUIRED` | 400 | 缺少精确确认语义 |
 | `PRICE_CHANGED` | 409 | 重新核价发现变化 |
 | `STOCK_CHANGED` | 409 | 重新校验库存失败 |
