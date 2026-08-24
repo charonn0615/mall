@@ -146,6 +146,25 @@ public class OrderDraftService {
     }
 
     /**
+     * 比较确认前重新读取的快照与草稿快照。
+     *
+     * <p>确认流程不能只比较 totalFee：商品单价、数量、商品顺序、库存快照
+     * 或收货地址任一字段变化都可能使用户看到的订单内容发生改变。使用与
+     * 创建时相同的 SHA-256 规则比较完整快照，变化时保持草稿状态不变，
+     * 让用户重新查看并确认新的内容。</p>
+     */
+    public void ensureSnapshotUnchanged(OrderDraft draft,
+                                        DraftPricingSnapshot currentSnapshot) {
+        if (draft == null || currentSnapshot == null) {
+            throw new OrderDraftException("DRAFT_INVALID", "订单快照无效");
+        }
+        validatePricingSnapshot(currentSnapshot);
+        if (!snapshotHash(currentSnapshot).equals(draft.getSnapshotHash())) {
+            throw new OrderDraftException("PRICE_CHANGED", "确认前订单快照已变化");
+        }
+    }
+
+    /**
      * 获取确认阶段的互斥租约。
      *
      * <p>锁只用于保护 Agent 在重新核价和提交期间的状态转换，不能替代

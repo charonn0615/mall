@@ -205,6 +205,7 @@ agent:order-draft:{userId}:{draftId}
 | `DRAFT_INVALID` | 400 | 草稿标识、来源、支付类型或快照字段无效 |
 | `DRAFT_CORRUPTED` | 500 | Redis 草稿元数据与 JSON 快照不一致 |
 | `DRAFT_UNAVAILABLE` | 503 | 草稿 Redis 存储暂时不可用 |
+| `FEATURE_DISABLED` | 503 | 确认式下单功能开关关闭 |
 | `DRAFT_EXPIRED` | 409 | 草稿已过期 |
 | `DRAFT_INVALID_STATE` | 409 | 当前状态不允许该动作 |
 | `DRAFT_CONCURRENT` | 409 | 草稿正在被其他请求处理或版本已变化 |
@@ -215,6 +216,7 @@ agent:order-draft:{userId}:{draftId}
 | `IDEMPOTENCY_REPLAY` | 200 | 相同请求重复确认，返回原结果 |
 | `IDEMPOTENCY_CONFLICT` | 409 | 幂等键被不同请求复用 |
 | `ORDER_CREATE_FAILED` | 502 | 订单服务未完成提交 |
+| `DOWNSTREAM_ERROR` | 502 | 创建草稿时只读下游服务调用失败 |
 | `PAYMENT_NOT_STARTED` | 409 | 本阶段不执行支付 |
 
 ## 8. 可观测性与上线控制
