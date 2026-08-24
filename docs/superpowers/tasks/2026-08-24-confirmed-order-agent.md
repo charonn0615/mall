@@ -1,6 +1,6 @@
 # 确认式下单 Agent 第二阶段任务清单
 
-**状态：** Planned  
+**状态：** In progress
 **前置：** 只读 Agent MVP Task 1–8 已完成；本任务清单不表示本阶段代码已经实现。  
 **执行边界：** 当前不启动微服务、Redis 或 MySQL；不执行测试；不修改 `hm-service`。
 
@@ -17,54 +17,54 @@ T1 规格与契约
 
 ## T1：规格与契约冻结
 
-- [ ] 阅读并评审 `docs/superpowers/specs/2026-08-24-confirmed-order-agent.md`。
-- [ ] 确认状态只允许 `DRAFT`、`WAITING_CONFIRM`、`SUBMITTED`、`CANCELLED`、`EXPIRED`。
-- [ ] 确认 `confirmation=CONFIRM` 和 `Idempotency-Key` 是确认入口的硬条件。
-- [ ] 确认五个现有只读工具不增加 `confirmOrderDraft` 写工具。
-- [ ] 确认不复用 `OrderClient.markOrderPaySuccess`，不调用支付扣款接口。
-- [ ] 完成文档静态检查和 `git diff --check`。
+- [x] 阅读并评审 `docs/superpowers/specs/2026-08-24-confirmed-order-agent.md`。
+- [x] 确认状态只允许 `DRAFT`、`WAITING_CONFIRM`、`SUBMITTED`、`CANCELLED`、`EXPIRED`。
+- [x] 确认 `confirmation=CONFIRM` 和 `Idempotency-Key` 是确认入口的硬条件。
+- [x] 确认五个现有只读工具不增加 `confirmOrderDraft` 写工具。
+- [x] 确认不复用 `OrderClient.markOrderPaySuccess`，不调用支付扣款接口。
+- [x] 完成文档静态检查和 `git diff --check`。
 
 ## T2：Redis 订单草稿
 
-- [ ] 创建 `OrderDraft`、`OrderDraftStatus`、`OrderDraftKey`、`OrderDraftService`、`DraftPricingSnapshot` 和受控异常类。
-- [ ] 使用 `agent:order-draft:{userId}:{draftId}`，默认 TTL 1800 秒。
-- [ ] 保存商品、地址、金额、版本和快照摘要，不保存客户端可覆盖的价格字段作为可信输入。
-- [ ] 实现读取、创建、确认前锁定、取消和过期状态转换。
-- [ ] 使用 CAS 或 Lua 保证并发确认只有一个请求能推进状态。
-- [ ] 为用户隔离、TTL、状态冲突、并发和数据不可篡改单元测试。
+- [x] 创建 `OrderDraft`、`OrderDraftStatus`、`OrderDraftKey`、`OrderDraftService`、`DraftPricingSnapshot` 和受控异常类。
+- [x] 使用 `agent:order-draft:{userId}:{draftId}`，默认 TTL 1800 秒。
+- [x] 保存商品、地址、金额、版本和快照摘要，不保存客户端可覆盖的价格字段作为可信输入。
+- [x] 实现读取、创建、确认前锁定、取消和过期状态转换。
+- [x] 使用 CAS 或 Lua 保证并发确认只有一个请求能推进状态。
+- [ ] 为用户隔离、TTL、状态冲突、并发和数据不可篡改单元测试；当前按用户要求暂不执行测试。
 
 ## T3：确认前只读快照
 
-- [ ] 给 `UserClient` 增加 `GET /addresses/{addressId}` 只读契约和共享 `AddressDTO`。
-- [ ] 复用购物车、商品查询契约取得当前用户商品与数量。
-- [ ] 定义 `OrderSubmissionCommand` 和 `OrderSubmissionResult`，禁止传入支付成功标志。
-- [ ] 实现创建草稿时的商品/购物车/地址快照。
-- [ ] 实现确认时的价格、上下架、库存和地址归属重新校验。
-- [ ] 验证 Feign 请求不包含任意 URL、SQL、密码、JWT 或完整支付信息。
+- [x] 给 `UserClient` 增加 `GET /addresses/{addressId}` 只读契约和共享 `AddressDTO`。
+- [x] 复用购物车、商品查询契约取得当前用户商品与数量。
+- [x] 定义 `OrderSubmissionCommand` 和 `OrderSubmissionResult`，禁止传入支付成功标志。
+- [x] 实现创建草稿时的商品/购物车/地址快照。
+- [x] 实现确认时的价格、上下架、库存和地址归属重新校验。
+- [x] 验证 Feign 请求不包含任意 URL、SQL、密码、JWT 或完整支付信息。
 
 ## T4：订单服务幂等提交
 
-- [ ] 创建订单幂等实体、Mapper、XML 和 `confirmed-order-idempotency.sql`。
-- [ ] 增加专用 `POST /orders/confirmed-submissions`，不改变支付成功接口语义。
-- [ ] 增加 `(user_id, idempotency_key)` 唯一约束和请求摘要冲突检查。
-- [ ] 在事务内执行订单、明细、库存和购物车相关写入；失败不得返回伪造订单 ID。
-- [ ] 覆盖首次提交、同键重放、同键冲突、并发、价格变化、库存不足、地址越权和回滚测试。
-- [ ] 确认该流程没有余额扣款、支付扣款或支付成功写入。
+- [x] 创建订单幂等实体、Mapper、XML 和 `confirmed-order-idempotency.sql`。
+- [x] 增加专用 `POST /orders/confirmed-submissions`，不改变支付成功接口语义。
+- [x] 增加 `(user_id, idempotency_key)` 唯一约束和请求摘要冲突检查。
+- [x] 在事务内执行订单、明细、库存和购物车相关写入；失败不得返回伪造订单 ID。
+- [ ] 覆盖首次提交、同键重放、同键冲突、并发、价格变化、库存不足、地址越权和回滚测试；当前按用户要求暂不执行测试。
+- [x] 确认该流程没有余额扣款、支付扣款或支付成功写入。
 
 ## T5：Agent 草稿 API
 
-- [ ] 创建草稿请求、响应、确认请求、确认响应 DTO。
-- [ ] 实现创建、查询、确认、取消四个接口。
-- [ ] 所有接口从 `UserContext` 获取 userId，不信任请求体或模型提供的 userId。
-- [ ] 确认接口校验精确确认语义、幂等键、状态、TTL、归属和重新核价结果。
-- [ ] 增加 `agent.confirmed-order.enabled=false`，关闭时不触发订单写接口。
-- [ ] 审计记录包含草稿、幂等键哈希、状态转换、核价结果、订单 ID 和 traceId。
-- [ ] 覆盖鉴权、越权、过期、价格变化、库存不足、重复确认和支付隔离测试。
+- [x] 创建草稿请求、响应、确认请求、确认响应 DTO。
+- [x] 实现创建、查询、确认、取消四个接口。
+- [x] 所有接口从 `UserContext` 获取 userId，不信任请求体或模型提供的 userId。
+- [x] 确认接口校验精确确认语义、幂等键、状态、TTL、归属和重新核价结果。
+- [x] 增加 `agent.confirmed-order.enabled=false`，关闭时不触发订单写接口。
+- [ ] 审计记录包含草稿、幂等键哈希、状态转换、核价结果、订单 ID 和 traceId；接口已预留，专门审计增强待后续补齐。
+- [ ] 覆盖鉴权、越权、过期、价格变化、库存不足、重复确认和支付隔离测试；当前按用户要求暂不执行测试。
 
 ## T6：集成、回滚与上线
 
-- [ ] 编写 `docs/agent/confirmed-order-operations.md`，记录启动顺序和数据库迁移顺序。
-- [ ] 仅在用户明确启动基础设施后执行集成测试；此前不连接 MySQL、Redis 或 Nacos。
+- [x] 编写 `docs/agent/confirmed-order-operations.md`，记录启动顺序和数据库迁移顺序。
+- [ ] 仅在用户明确启动基础设施后执行集成测试；当前不连接 MySQL、Redis 或 Nacos。
 - [ ] 验证同键只产生一个订单、不同请求冲突、并发确认单成功、提交结果为 `SUBMITTED/UNPAID`。
 - [ ] 验证关闭功能开关可以阻断所有确认写入。
 - [ ] 更新 Agent README 和 release checklist。

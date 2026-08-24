@@ -56,4 +56,39 @@ AGENT_MAX_TOOL_ROUNDS=6
 | 下游查询超时/500 | 工具结果为 `TOOL_TIMEOUT` 或 `DOWNSTREAM_ERROR` | 查看 traceId 对应微服务日志，Agent 不执行重试写操作。 |
 | 请求过频/并发过高 | 返回 429 和 `Retry-After` | 调整网关/共享 Redis 限流，谨慎提高单实例环境变量。 |
 
-本轮不处理订单创建、支付扣款、库存修改、退款、取消订单、RAG 或多 Agent；任何此类请求都只能得到拒绝或解释性回答。
+## 确认式订单草稿第二阶段
+
+确认式下单不是 Agent 对话工具，而是独立的用户 HTTP 流程，默认由
+`AGENT_CONFIRMED_ORDER_ENABLED=false` 关闭。开启前必须完成数据库迁移、订单服务
+编译和具备基础设施的集成回归；功能关闭时不允许请求触达
+`POST /orders/confirmed-submissions`。
+
+运行时边界：
+
+- Redis 草稿 Key 为 `agent:order-draft:{userId}:{draftId}`，默认 TTL 1800 秒，最大 2 小时。
+- 草稿创建时读取当前用户购物车、商品价格/库存/状态和用户地址；确认前必须完整重查。
+- 确认请求必须精确提交 `confirmation=CONFIRM`，并携带 8～128 字符的 `Idempotency-Key`。
+- order-service 使用 `(user_id, idempotency_key)` 唯一约束；相同请求重放返回原订单，不同摘要返回冲突。
+- 成功状态固定为 `SUBMITTED/UNPAID`。Agent 不调用余额扣减、支付扣款或支付成功接口。
+- 草稿取消只改变 Agent Redis 状态，不取消已提交订单，不恢复库存，不触发退款。
+
+确认式下单故障处置：
+
+| 故障 | 用户侧行为 | 运维检查 |
+| --- | --- | --- |
+| 功能开关关闭 | 返回 `FEATURE_DISABLED` | 确认 Nacos/环境变量仍为 false，检查是否处于灰度前阶段 |
+| 价格/库存/地址变化 | 返回 409，草稿保持待确认 | 让用户重新查看草稿，不手工修改金额或库存 |
+| 幂等键重复且摘要相同 | 返回原订单结果 | 检查幂等表记录和 traceId，不重复发起人工下单 |
+| 幂等键复用但摘要不同 | 返回 `IDEMPOTENCY_CONFLICT` | 保留原记录，要求客户端生成新幂等键 |
+| 订单服务超时 | 返回受控失败，允许同键重试 | 先查询幂等表/订单结果，不凭超时猜测是否成功 |
+
+迁移与回滚顺序：
+
+1. 备份 `hm-trade`，审阅 `order-service/src/main/resources/sql/confirmed-order-idempotency.sql`。
+2. 在 order-service 数据库执行幂等表脚本；当前未执行，需在用户明确启动 MySQL 后执行。
+3. 部署 order-service、hm-api 和 agent-service，保持 `agent.confirmed-order.enabled=false`。
+4. 完成只读 Agent 回归和订单服务健康检查后，才按小流量开启开关。
+5. 发现重复订单、金额错误、越权或支付边界异常时先关闭开关；不删除幂等记录，不手工改支付状态。
+
+第一阶段只读工具、支付查询、RAG、多 Agent 和流式响应的边界仍然保持不变；
+`hm-service` 仍不启动、不修改、不参与回归。

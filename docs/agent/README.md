@@ -16,7 +16,15 @@
 
 ## 本轮边界
 
-第一版只允许以下五个只读工具：`searchItems`、`getItemDetail`、`queryMyCart`、`queryMyOrder`、`queryPayStatus`。不支持下单、扣库存、支付扣款、退款、取消订单、售后、RAG、多 Agent 或流式响应。
+第一版 Agent 对话仍只允许以下五个只读工具：`searchItems`、`getItemDetail`、`queryMyCart`、`queryMyOrder`、`queryPayStatus`。不支持通过模型工具自动下单、支付扣款、退款、取消订单、售后、RAG、多 Agent 或流式响应。
+
+第二阶段已增加独立的确认式订单草稿 HTTP 代码，但功能开关默认关闭：
+`agent.confirmed-order.enabled=false`。它不会成为模型工具；只有用户调用
+`/agent/order-drafts` 创建草稿并在独立请求中提交 `confirmation=CONFIRM`、
+`Idempotency-Key` 后，才可能进入 `order-service` 的幂等订单提交接口。提交成功
+只表示 `SUBMITTED/UNPAID`，不代表支付成功。完整边界见
+[confirmed-order-operations.md](confirmed-order-operations.md) 和
+[确认式下单规格](../superpowers/specs/2026-08-24-confirmed-order-agent.md)。
 
 用户身份只能来自网关校验 JWT 后透传的 `user-info`。请求体中的 `userId`、模型返回的 `userId` 以及工具参数中的伪造身份均不可信。
 
@@ -64,6 +72,17 @@ MVP 入口为同步接口 `POST /agent/chat`：
 ```
 
 工具 JSON Schema、身份要求、超时和错误码见 [tool-contract.md](tool-contract.md)。固定离线评测样例见 [evaluation-set.jsonl](evaluation-set.jsonl)。
+
+确认式订单草稿接口：
+
+```text
+POST /agent/order-drafts
+GET  /agent/order-drafts/{draftId}
+POST /agent/order-drafts/{draftId}/confirm
+POST /agent/order-drafts/{draftId}/cancel
+```
+
+功能开关关闭时，上述接口返回 `FEATURE_DISABLED`，不会访问订单写接口。
 
 ## 运行检查
 

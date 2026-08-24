@@ -14,6 +14,7 @@
 - [ ] `hm-gateway` 的匿名白名单没有 `/agent/**`；JWT 校验后才覆盖 `user-info`。
 - [ ] Agent 请求体不接受可信 `userId`；工具上下文只使用 `UserContext`。
 - [ ] 工具注册表只有 `searchItems`、`getItemDetail`、`queryMyCart`、`queryMyOrder`、`queryPayStatus` 五个 READ 工具。
+- [ ] 确认式下单没有注册为 Agent Tool，模型不能直接调用确认接口。
 - [ ] 未知工具、伪造身份、跨用户会话、任意 URL 参数和写操作请求均有拒绝测试。
 - [ ] 单工具超时为 2000ms，单次对话最多 6 轮，超限返回稳定错误码。
 
@@ -32,13 +33,26 @@
 - [ ] Actuator 只向内部监控网络暴露 `health`、`info`、`metrics`。
 - [ ] 已配置模型延迟/错误率、工具失败率、Redis 可用性、429 数量和 Token 消耗监控。
 
+## 确认式订单第二阶段
+
+- [ ] `agent.confirmed-order.enabled` 默认是 `false`，灰度前没有任何订单写流量。
+- [ ] 已审阅并按顺序执行 `order-service/src/main/resources/sql/confirmed-order-idempotency.sql`。
+- [ ] `order_idempotency` 存在 `(user_id, idempotency_key)` 唯一约束。
+- [ ] `POST /agent/order-drafts` 只读取当前购物车、商品和地址，未接受客户端金额、库存或 userId。
+- [ ] `/confirm` 必须精确要求 `confirmation=CONFIRM` 和 `Idempotency-Key`，确认前重新核价。
+- [ ] 同键同摘要重放只返回同一个订单；同键不同摘要返回冲突；并发确认只产生一个订单。
+- [ ] 成功结果是 `SUBMITTED/UNPAID`，没有余额扣款、支付扣款或支付成功写入。
+- [ ] 价格变化、库存不足、地址越权、Redis 不可用和订单服务超时都有受控处理。
+- [ ] 关闭功能开关可以阻断订单提交接口，回滚不删除幂等记录。
+
 ## 验证命令
 
 ```powershell
 mvn -DskipTests validate
 mvn -pl agent-service -am test
+mvn -pl order-service -am test
 mvn -DskipTests compile
 mvn test
 ```
 
-离线评测至少 40 条，所有样例的 `writeAllowed` 必须为 `false`；Agent 回归只能验证查询链路，不得通过 Agent 触发库存扣减、支付扣款或订单取消。
+离线评测至少 40 条，所有样例的 `writeAllowed` 必须为 `false`；Agent 对话回归只能验证查询链路。确认式订单集成回归必须单独执行，且不能把 `hm-service` 加入启动列表。
