@@ -1,0 +1,10 @@
+spring:
+  application:
+    name: agent-service
+  cloud:
+    nacos:
+      server-addr: ${NACOS_SERVER_ADDR:192.168.100.128:8848}
+      config:
+        file-extension: yaml
+        shared-configs:
+          - data-id: shared-log.yaml

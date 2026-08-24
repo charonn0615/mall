@@ -8,6 +8,8 @@ hm:
     tokenTTL: 30m
   auth:
     excludePaths:
+      # Agent 路由必须保留在鉴权链中，实际路由从 Nacos gateway-routes.json 动态加载。
+      # 不要把 /agent/** 加入匿名白名单，否则下游无法建立可信 user-info。
       - /search/**
       - /users/login
       - /items/**

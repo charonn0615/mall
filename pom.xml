@@ -18,6 +18,7 @@
         <module>order-service</module>
         <module>user-service</module>
         <module>hm-gateway</module>
+        <module>agent-service</module>
     </modules>
 
     <parent>

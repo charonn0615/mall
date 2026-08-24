@@ -1,0 +1,38 @@
+spring:
+  application:
+    name: agent-service
+  data:
+    redis:
+      host: ${AGENT_REDIS_HOST:127.0.0.1}
+      port: ${AGENT_REDIS_PORT:6379}
+      database: ${AGENT_REDIS_DATABASE:0}
+  cloud:
+    nacos:
+      server-addr: ${NACOS_SERVER_ADDR:192.168.100.128:8848}
+      discovery:
+        enabled: ${NACOS_DISCOVERY_ENABLED:true}
+        register-enabled: ${NACOS_REGISTER_ENABLED:true}
+      config:
+        enabled: ${NACOS_CONFIG_ENABLED:true}
+        file-extension: yaml
+
+server:
+  port: ${AGENT_SERVER_PORT:8087}
+
+agent:
+  model-base-url: ${AGENT_MODEL_BASE_URL:}
+  model-api-key: ${AGENT_MODEL_API_KEY:}
+  model-name: ${AGENT_MODEL_NAME:}
+  max-tool-rounds: ${AGENT_MAX_TOOL_ROUNDS:6}
+  tool-timeout-ms: ${AGENT_TOOL_TIMEOUT_MS:2000}
+  conversation-ttl-seconds: ${AGENT_CONVERSATION_TTL_SECONDS:86400}
+  max-messages: ${AGENT_MAX_MESSAGES:20}
+  rate-limit-per-minute: ${AGENT_RATE_LIMIT_PER_MINUTE:60}
+  # 进程内并发保护只负责单实例兜底，多实例全局限流应在网关/共享 Redis 配置。
+  max-concurrent-sessions: ${AGENT_MAX_CONCURRENT_SESSIONS:4}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
