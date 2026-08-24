@@ -6,7 +6,13 @@ hm:
   swagger:
     title: "黑马商城交替服务接口文档"
     desc: "黑马商城交易服务接口文档"
-    package: com.hmall.trade.controller
+  package: com.hmall.trade.controller
+
+# 确保确认式幂等 Mapper 的 XML 被 MyBatis 加载；没有该配置时只会加载注解 Mapper，
+# insertIfAbsent 的唯一键仲裁 SQL 将无法注册。
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+
 feign:
   okhttp:
     enabled: true

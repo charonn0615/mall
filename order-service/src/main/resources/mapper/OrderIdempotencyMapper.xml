@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hmall.trade.mapper.OrderIdempotencyMapper">
+
+    <!--
+        幂等表的查询只按当前用户和幂等键命中，不能允许调用方只按 key
+        跨用户读取结果。唯一索引与 insertIfAbsent 一起承担并发仲裁。
+    -->
+    <resultMap id="OrderIdempotencyResultMap"
+               type="com.hmall.trade.domain.po.OrderIdempotency">
+        <id property="id" column="id"/>
+        <result property="userId" column="user_id"/>
+        <result property="draftId" column="draft_id"/>
+        <result property="idempotencyKey" column="idempotency_key"/>
+        <result property="requestHash" column="request_hash"/>
+        <result property="orderId" column="order_id"/>
+        <result property="resultStatus" column="result_status"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+
+    <select id="selectByUserAndKey" resultMap="OrderIdempotencyResultMap">
+        SELECT id, user_id, draft_id, idempotency_key, request_hash,
+               order_id, result_status, created_at, updated_at
+        FROM order_idempotency
+        WHERE user_id = #{userId}
+          AND idempotency_key = #{idempotencyKey}
+        LIMIT 1
+    </select>
+
+    <!--
+        MySQL 唯一键冲突时保持原记录不变并返回 0。这里不使用异常来做并发
+        控制，避免 DuplicateKeyException 让当前事务进入 rollback-only。
+    -->
+    <insert id="insertIfAbsent" parameterType="com.hmall.trade.domain.po.OrderIdempotency">
+        INSERT INTO order_idempotency
+            (user_id, draft_id, idempotency_key, request_hash, order_id,
+             result_status, created_at, updated_at)
+        VALUES
+            (#{userId}, #{draftId}, #{idempotencyKey}, #{requestHash}, #{orderId},
+             #{resultStatus}, #{createdAt}, #{updatedAt})
+        ON DUPLICATE KEY UPDATE id = id
+    </insert>
+</mapper>
