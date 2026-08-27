@@ -4,6 +4,8 @@ import com.hmall.agent.api.dto.OrderDraftConfirmRequest;
 import com.hmall.agent.api.dto.OrderDraftConfirmResponse;
 import com.hmall.agent.api.dto.OrderDraftCreateRequest;
 import com.hmall.agent.api.dto.OrderDraftResponse;
+import com.hmall.agent.audit.AgentAuditRecord;
+import com.hmall.agent.audit.AgentAuditService;
 import com.hmall.agent.config.AgentProperties;
 import com.hmall.agent.orderdraft.DraftPricingSnapshot;
 import com.hmall.agent.orderdraft.OrderDraft;
@@ -49,15 +51,18 @@ public class AgentOrderDraftController {
     private final OrderDraftService draftService;
     private final OrderSnapshotService snapshotService;
     private final OrderClient orderClient;
+    private final AgentAuditService auditService;
 
     public AgentOrderDraftController(AgentProperties properties,
                                      OrderDraftService draftService,
                                      OrderSnapshotService snapshotService,
-                                     OrderClient orderClient) {
+                                     OrderClient orderClient,
+                                     AgentAuditService auditService) {
         this.properties = properties;
         this.draftService = draftService;
         this.snapshotService = snapshotService;
         this.orderClient = orderClient;
+        this.auditService = auditService;
     }
 
     /** 创建 Redis 草稿；此时还没有订单写入、扣款或支付状态变化。 */
@@ -68,13 +73,34 @@ public class AgentOrderDraftController {
         ensureEnabled();
         Long userId = requireUserId();
         String actualTraceId = traceIdOrCreate(traceId);
-
-        DraftPricingSnapshot snapshot = snapshotService.buildCartSnapshot(
-                userId, request.getItemIds(), request.getAddressId());
-        OrderDraft draft = draftService.create(userId, request.getConversationId(),
-                request.getSource(), snapshot, request.getPaymentType());
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(OrderDraftResponse.fromDraft(draft, actualTraceId));
+        try {
+            DraftPricingSnapshot snapshot = snapshotService.buildCartSnapshot(
+                    userId, request.getItemIds(), request.getAddressId());
+            OrderDraft draft = draftService.create(userId, request.getConversationId(),
+                    request.getSource(), snapshot, request.getPaymentType());
+            auditService.record(AgentAuditRecord.builder()
+                    .traceId(actualTraceId)
+                    .userId(userId)
+                    .toolName("orderDraft")
+                    .conversationId(draft.getConversationId())
+                    .draftId(draft.getDraftId())
+                    .statusTransition("CREATED->WAITING_CONFIRM")
+                    .repricingResult("SUCCESS")
+                    .success(true)
+                    .build());
+            return ResponseEntity.status(HttpStatus.CREATED)
+                    .body(OrderDraftResponse.fromDraft(draft, actualTraceId));
+        } catch (OrderDraftException ex) {
+            auditService.record(AgentAuditRecord.builder()
+                    .traceId(actualTraceId)
+                    .userId(userId)
+                    .toolName("orderDraft")
+                    .repricingResult(repricingResultOf(ex))
+                    .errorCode(ex.getErrorCode())
+                    .success(false)
+                    .build());
+            throw ex;
+        }
     }
 
     /** 只读取当前用户的草稿，不接受请求体中的 userId。 */
@@ -84,8 +110,30 @@ public class AgentOrderDraftController {
             @RequestHeader(value = "X-Trace-Id", required = false) String traceId) {
         ensureEnabled();
         Long userId = requireUserId();
-        OrderDraft draft = draftService.get(userId, draftId);
-        return ResponseEntity.ok(OrderDraftResponse.fromDraft(draft, traceIdOrCreate(traceId)));
+        String actualTraceId = traceIdOrCreate(traceId);
+        try {
+            OrderDraft draft = draftService.get(userId, draftId);
+            auditService.record(AgentAuditRecord.builder()
+                    .traceId(actualTraceId)
+                    .userId(userId)
+                    .toolName("orderDraft")
+                    .conversationId(draft.getConversationId())
+                    .draftId(draft.getDraftId())
+                    .statusTransition("READ:" + draft.getStatus().name())
+                    .success(true)
+                    .build());
+            return ResponseEntity.ok(OrderDraftResponse.fromDraft(draft, actualTraceId));
+        } catch (OrderDraftException ex) {
+            auditService.record(AgentAuditRecord.builder()
+                    .traceId(actualTraceId)
+                    .userId(userId)
+                    .toolName("orderDraft")
+                    .draftId(draftId)
+                    .errorCode(ex.getErrorCode())
+                    .success(false)
+                    .build());
+            throw ex;
+        }
     }
 
     /**
@@ -110,6 +158,16 @@ public class AgentOrderDraftController {
 
         String actualTraceId = traceIdOrCreate(traceId);
         String normalizedIdempotencyKey = normalizeIdempotencyKey(idempotencyKey);
+        String idempotencyKeyHash = auditService.sha256Hex(normalizedIdempotencyKey);
+        OrderDraft initialDraft = draftService.get(userId, draftId);
+        if (initialDraft != null
+                && initialDraft.getStatus() == com.hmall.agent.orderdraft.OrderDraftStatus.SUBMITTED) {
+            if (!idempotencyKeyHash.equals(initialDraft.getIdempotencyKeyHash())) {
+                throw new OrderDraftException("IDEMPOTENCY_CONFLICT", "Idempotency-Key 与已提交草稿不匹配");
+            }
+            return replaySubmitted(userId, initialDraft, normalizedIdempotencyKey, actualTraceId);
+        }
+        long startedAt = System.currentTimeMillis();
         OrderDraftService.ConfirmationLease lease =
                 draftService.acquireConfirmationLease(userId, draftId);
         try {
@@ -139,7 +197,20 @@ public class AgentOrderDraftController {
                 throw new OrderDraftException("ORDER_CREATE_FAILED", "订单服务返回结果无效");
             }
 
-            OrderDraft submitted = draftService.markSubmitted(lease);
+            OrderDraft submitted = draftService.markSubmitted(lease, idempotencyKeyHash);
+            auditService.record(AgentAuditRecord.builder()
+                    .traceId(actualTraceId)
+                    .userId(userId)
+                    .toolName("orderDraft")
+                    .conversationId(draft.getConversationId())
+                    .draftId(submitted.getDraftId())
+                    .statusTransition("WAITING_CONFIRM->SUBMITTED")
+                    .repricingResult("SUCCESS")
+                    .idempotencyKeyHash(auditService.sha256Hex(normalizedIdempotencyKey))
+                    .orderId(submission.getOrderId())
+                    .durationMs(System.currentTimeMillis() - startedAt)
+                    .success(true)
+                    .build());
             OrderDraftConfirmResponse response = new OrderDraftConfirmResponse();
             response.setDraftId(submitted.getDraftId());
             response.setStatus("SUBMITTED");
@@ -147,10 +218,64 @@ public class AgentOrderDraftController {
             response.setPaymentStatus("UNPAID");
             response.setTraceId(actualTraceId);
             return ResponseEntity.ok(response);
+        } catch (OrderDraftException ex) {
+            auditService.record(AgentAuditRecord.builder()
+                    .traceId(actualTraceId)
+                    .userId(userId)
+                    .toolName("orderDraft")
+                    .draftId(draftId)
+                    .statusTransition("WAITING_CONFIRM->CONFIRM_FAILED")
+                    .repricingResult(repricingResultOf(ex))
+                    .idempotencyKeyHash(auditService.sha256Hex(normalizedIdempotencyKey))
+                    .errorCode(ex.getErrorCode())
+                    .durationMs(System.currentTimeMillis() - startedAt)
+                    .success(false)
+                    .build());
+            throw ex;
         } finally {
             // 令牌只在服务端内存和 Redis Lua 脚本之间传递，永远不进入响应或日志。
             draftService.releaseConfirmationLease(userId, draftId, lease.getToken());
         }
+    }
+
+    /**
+     * 已提交草稿只允许使用原幂等键重放。使用保存的服务端快照重建相同摘要，
+     * 让 order-service 的唯一键返回原订单，而不会因为购物车已清空而重新下单。
+     */
+    private ResponseEntity<OrderDraftConfirmResponse> replaySubmitted(
+            Long userId, OrderDraft draft, String idempotencyKey, String traceId) {
+        OrderSubmissionResult submission;
+        try {
+            OrderSubmissionCommand command = buildSubmissionCommand(
+                    userId, draft, draft.getPricingSnapshot(), idempotencyKey);
+            submission = orderClient.submitConfirmedOrder(idempotencyKey, command);
+        } catch (RuntimeException ex) {
+            throw new OrderDraftException("ORDER_CREATE_FAILED", "订单服务暂时不可用", ex);
+        }
+        if (submission == null || submission.getOrderId() == null
+                || !"SUBMITTED".equals(submission.getStatus())
+                || !"UNPAID".equals(submission.getPaymentStatus())) {
+            throw new OrderDraftException("ORDER_CREATE_FAILED", "订单服务返回结果无效");
+        }
+        auditService.record(AgentAuditRecord.builder()
+                .traceId(traceId)
+                .userId(userId)
+                .toolName("orderDraft")
+                .conversationId(draft.getConversationId())
+                .draftId(draft.getDraftId())
+                .statusTransition("SUBMITTED->SUBMITTED")
+                .repricingResult("IDEMPOTENT_REPLAY")
+                .idempotencyKeyHash(auditService.sha256Hex(idempotencyKey))
+                .orderId(submission.getOrderId())
+                .success(true)
+                .build());
+        OrderDraftConfirmResponse response = new OrderDraftConfirmResponse();
+        response.setDraftId(draft.getDraftId());
+        response.setStatus("SUBMITTED");
+        response.setOrderId(submission.getOrderId());
+        response.setPaymentStatus("UNPAID");
+        response.setTraceId(traceId);
+        return ResponseEntity.ok(response);
     }
 
     /**
@@ -165,8 +290,45 @@ public class AgentOrderDraftController {
             @RequestHeader(value = "X-Trace-Id", required = false) String traceId) {
         ensureEnabled();
         Long userId = requireUserId();
-        OrderDraft draft = draftService.cancel(userId, draftId);
-        return ResponseEntity.ok(OrderDraftResponse.fromDraft(draft, traceIdOrCreate(traceId)));
+        String actualTraceId = traceIdOrCreate(traceId);
+        try {
+            OrderDraft draft = draftService.cancel(userId, draftId);
+            auditService.record(AgentAuditRecord.builder()
+                    .traceId(actualTraceId)
+                    .userId(userId)
+                    .toolName("orderDraft")
+                    .conversationId(draft.getConversationId())
+                    .draftId(draft.getDraftId())
+                    .statusTransition("->CANCELLED")
+                    .success(true)
+                    .build());
+            return ResponseEntity.ok(OrderDraftResponse.fromDraft(draft, actualTraceId));
+        } catch (OrderDraftException ex) {
+            auditService.record(AgentAuditRecord.builder()
+                    .traceId(actualTraceId)
+                    .userId(userId)
+                    .toolName("orderDraft")
+                    .draftId(draftId)
+                    .errorCode(ex.getErrorCode())
+                    .success(false)
+                    .build());
+            throw ex;
+        }
+    }
+
+    /** 把草稿确认异常映射成稳定的核价结果，供审计日志关联。 */
+    private String repricingResultOf(OrderDraftException ex) {
+        String code = ex == null ? null : ex.getErrorCode();
+        if ("PRICE_CHANGED".equals(code)) {
+            return "PRICE_CHANGED";
+        }
+        if ("STOCK_CHANGED".equals(code)) {
+            return "STOCK_CHANGED";
+        }
+        if ("ADDRESS_NOT_OWNED".equals(code)) {
+            return "ADDRESS_NOT_OWNED";
+        }
+        return "FAILED";
     }
 
     /** 将草稿快照转换成订单服务命令，价格和总金额不会进入命令。 */

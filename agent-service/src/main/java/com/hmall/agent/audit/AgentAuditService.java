@@ -5,6 +5,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -76,6 +79,13 @@ public class AgentAuditService {
             fields.put("promptTokens", record == null ? null : record.getPromptTokens());
             fields.put("completionTokens", record == null ? null : record.getCompletionTokens());
             fields.put("totalTokens", record == null ? null : record.getTotalTokens());
+            // 订单草稿事件字段：只记录 draftId、状态转换、核价结果、订单 ID
+            // 和幂等键哈希，明文幂等键和确认锁令牌永远不允许进入日志。
+            fields.put("draftId", sanitizeText(record == null ? null : record.getDraftId()));
+            fields.put("statusTransition", sanitizeText(record == null ? null : record.getStatusTransition()));
+            fields.put("repricingResult", sanitizeText(record == null ? null : record.getRepricingResult()));
+            fields.put("idempotencyKeyHash", sanitizeHash(record == null ? null : record.getIdempotencyKeyHash()));
+            fields.put("orderId", record == null ? null : record.getOrderId());
             AUDIT_LOG.info("agent_audit {}", objectMapper.writeValueAsString(fields));
         } catch (Exception ex) {
             // 审计不能阻断只读查询；这里不打印 record，避免脱敏失败时泄露原文。
@@ -106,6 +116,49 @@ public class AgentAuditService {
      */
     public String redactField(String fieldName, String value) {
         return isSensitiveField(fieldName) ? REDACTED : sanitizeText(value);
+    }
+
+    /**
+     * 计算幂等键等敏感标识的 SHA-256 十六进制摘要，供审计日志关联请求。
+     *
+     * <p>审计日志永远不写明文 Idempotency-Key；相同输入得到相同摘要，
+     * 排障时可以在不泄露密钥的情况下按摘要关联同一次确认请求。空值返回
+     * null，避免把空字符串写进日志。SHA-256 是 JDK 标准实现必须提供的
+     * 算法，缺失代表运行环境不可用。</p>
+     */
+    public String sha256Hex(String value) {
+        if (value == null || value.isEmpty()) {
+            return null;
+        }
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8));
+            StringBuilder result = new StringBuilder(digest.length * 2);
+            for (byte part : digest) {
+                result.append(String.format("%02x", part));
+            }
+            return result.toString();
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("JDK 不支持 SHA-256", ex);
+        }
+    }
+
+    /**
+     * 幂等键哈希只做换行清理和长度截断。
+     *
+     * <p>哈希是 64 位小写十六进制字符串，不包含敏感赋值或连续数字段，
+     * 因此不能走 sanitizeText 的银行卡号模式——十三位以上的连续数字会
+     * 被误判成卡号替换，破坏摘要的确定性，也会让排障无法按哈希关联。</p>
+     */
+    private String sanitizeHash(String value) {
+        if (value == null) {
+            return null;
+        }
+        String normalized = value.replace('\r', ' ').replace('\n', ' ');
+        if (normalized.length() > MAX_SUMMARY_LENGTH) {
+            normalized = normalized.substring(0, MAX_SUMMARY_LENGTH) + "...";
+        }
+        return normalized;
     }
 
     /**

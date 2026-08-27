@@ -84,6 +84,14 @@ POST /agent/order-drafts/{draftId}/cancel
 
 功能开关关闭时，上述接口返回 `FEATURE_DISABLED`，不会访问订单写接口。
 
+### 第三阶段集成验证（2026-08-27）
+
+已在真实基础设施上完成六个业务服务、网关和 Nacos 注册核验，`hm-service` 未启动。
+开关关闭时四个草稿接口均返回 HTTP 503；临时开启后完成确认下单、同键重放、异键冲突、
+并发确认、取消、地址越权和过期草稿验证。成功结果为 `SUBMITTED/UNPAID`，当前没有外部真实
+支付渠道，Agent 确认路径不调用 PayClient。离线回归最终为 `108/108`；具体响应、SQL、日志和
+回滚边界见 [confirmed-order-operations.md](confirmed-order-operations.md) 与第三阶段 SDD 文档。
+
 ## 运行检查
 
 Redis 会话、审计字段、限流、429 响应和故障处理见 [operations.md](operations.md)，审计字段脱敏规则见 [audit-fields.md](audit-fields.md)。发布前按 [release-checklist.md](release-checklist.md) 检查网关鉴权、工具白名单、Redis TTL 和日志脱敏。

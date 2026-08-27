@@ -36,6 +36,11 @@ public final class OrderDraftKey {
         return LOCK_PREFIX + userId + ":" + draftId;
     }
 
+    /** 生成用于区分“刚过期草稿”和“从未存在草稿”的短期标记 Key。 */
+    public static String expiryMarkerOf(Long userId, String draftId) {
+        return of(userId, draftId) + ":expiry-marker";
+    }
+
     private static void validateUserId(Long userId) {
         if (userId == null || userId <= 0) {
             throw new OrderDraftException("DRAFT_INVALID", "用户身份无效");

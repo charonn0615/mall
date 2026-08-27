@@ -34,13 +34,14 @@
         MySQL 唯一键冲突时保持原记录不变并返回 0。这里不使用异常来做并发
         控制，避免 DuplicateKeyException 让当前事务进入 rollback-only。
     -->
-    <insert id="insertIfAbsent" parameterType="com.hmall.trade.domain.po.OrderIdempotency">
+    <insert id="insertIfAbsent" parameterType="com.hmall.trade.domain.po.OrderIdempotency"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
         INSERT INTO order_idempotency
             (user_id, draft_id, idempotency_key, request_hash, order_id,
              result_status, created_at, updated_at)
         VALUES
             (#{userId}, #{draftId}, #{idempotencyKey}, #{requestHash}, #{orderId},
              #{resultStatus}, #{createdAt}, #{updatedAt})
-        ON DUPLICATE KEY UPDATE id = id
+        ON DUPLICATE KEY UPDATE idempotency_key = idempotency_key
     </insert>
 </mapper>

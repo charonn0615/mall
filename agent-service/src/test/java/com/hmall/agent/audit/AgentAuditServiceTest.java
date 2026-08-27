@@ -62,4 +62,59 @@ class AgentAuditServiceTest {
         assertThat(service.redact("card=6222021234567890")).doesNotContain("6222021234567890");
         assertThat(service.isSensitiveField("Authorization")).isTrue();
     }
+
+    @Test
+    void orderDraftFieldsAreSerializedIntoFinalLog() {
+        AgentAuditRecord record = AgentAuditRecord.builder()
+                .traceId("trace-9")
+                .userId(42L)
+                .conversationId("c-9")
+                .toolName("orderDraft")
+                .draftId("d_abc123")
+                .statusTransition("WAITING_CONFIRM->SUBMITTED")
+                .repricingResult("SUCCESS")
+                .idempotencyKeyHash(service.sha256Hex("client-key-12345678"))
+                .orderId(100L)
+                .success(true)
+                .build();
+
+        service.record(record);
+
+        String message = appender.list.get(0).getFormattedMessage();
+        assertThat(message)
+                .contains("\"draftId\":\"d_abc123\"")
+                .contains("\"statusTransition\":\"WAITING_CONFIRM->SUBMITTED\"")
+                .contains("\"repricingResult\":\"SUCCESS\"")
+                .contains("\"idempotencyKeyHash\":\""
+                        + service.sha256Hex("client-key-12345678") + "\"")
+                .contains("\"orderId\":100")
+                .doesNotContain("client-key-12345678");
+    }
+
+    @Test
+    void sha256HexIsDeterministicAndNeverRevealsTheOriginalValue() {
+        String hash = service.sha256Hex("client-key-12345678");
+        assertThat(hash).matches("[0-9a-f]{64}");
+        assertThat(service.sha256Hex("client-key-12345678")).isEqualTo(hash);
+        assertThat(service.sha256Hex("another-key-123456")).isNotEqualTo(hash);
+        assertThat(service.sha256Hex(null)).isNull();
+        assertThat(service.sha256Hex("")).isNull();
+    }
+
+    @Test
+    void hashFieldIsNotMangledByCardNumberPattern() {
+        // 以 13 位以上连续数字开头的十六进制摘要不能被银行卡号模式替换，
+        // 否则排障时无法按哈希关联同一次确认请求。
+        String digitHeavyHash = "1234567890123abcdef0123456789abcdef0123456789abcdef0123456789ab";
+        service.record(AgentAuditRecord.builder()
+                .traceId("trace-hash")
+                .userId(1L)
+                .toolName("orderDraft")
+                .idempotencyKeyHash(digitHeavyHash)
+                .success(true)
+                .build());
+
+        String message = appender.list.get(0).getFormattedMessage();
+        assertThat(message).contains("\"idempotencyKeyHash\":\"" + digitHeavyHash + "\"");
+    }
 }

@@ -45,6 +45,17 @@
 - [ ] 价格变化、库存不足、地址越权、Redis 不可用和订单服务超时都有受控处理。
 - [ ] 关闭功能开关可以阻断订单提交接口，回滚不删除幂等记录。
 
+## 第三阶段基础设施集成实测（2026-08-27）
+
+- [x] 六个业务服务与 `hm-gateway` 启动、健康探针和 Nacos 注册均已核验；`hm-service` 未启动。
+- [x] pay-service 仅验证启动、注册和存活，未执行支付；当前没有外部真实支付渠道。
+- [x] 网关 `/agent/**` 无 JWT 返回 `401`；`/hi` 未作为探针。
+- [x] 开关关闭时 create/get/confirm/cancel 均返回 `503 FEATURE_DISABLED`。
+- [x] 开关开启后确认、同键重放、异键冲突、并发、取消、地址越权和过期场景均符合预期。
+- [x] 成功订单为 `SUBMITTED/UNPAID`；Agent 确认路径未调用 PayClient。
+- [x] 离线回归 `108/108`（hm-api `10/10`、order-service `15/15`、agent-service `83/83`）。
+- [x] SDD 证据索引已更新：`docs/superpowers/specs/2026-08-26-confirmed-order-integration.md`、`docs/superpowers/plans/2026-08-26-confirmed-order-integration.md`、`docs/superpowers/tasks/2026-08-26-confirmed-order-integration.md`。
+
 ## 验证命令
 
 ```powershell

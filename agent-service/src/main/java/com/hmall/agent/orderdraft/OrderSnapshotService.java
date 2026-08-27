@@ -6,6 +6,7 @@ import com.hmall.api.client.UserClient;
 import com.hmall.api.dto.AddressDTO;
 import com.hmall.api.dto.CartItemDTO;
 import com.hmall.api.dto.ItemDTO;
+import feign.FeignException;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -91,7 +92,15 @@ public class OrderSnapshotService {
                 }
             }
 
-            AddressDTO address = userClient.findAddressById(addressId);
+            AddressDTO address;
+            try {
+                address = userClient.findAddressById(addressId);
+            } catch (FeignException ex) {
+                if (ex.status() == 400 || ex.status() == 403 || ex.status() == 404) {
+                    throw new OrderDraftException("ADDRESS_NOT_OWNED", "收货地址不可用", ex);
+                }
+                throw ex;
+            }
             if (address == null || address.getId() == null
                     || !addressId.equals(address.getId())) {
                 throw new OrderDraftException("ADDRESS_NOT_OWNED", "收货地址不可用");

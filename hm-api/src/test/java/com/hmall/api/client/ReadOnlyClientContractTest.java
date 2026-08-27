@@ -7,6 +7,7 @@ import com.hmall.api.dto.OrderSummaryDTO;
 import com.hmall.api.dto.PageDTO;
 import com.hmall.common.utils.UserContext;
 import feign.Feign;
+import feign.Logger;
 import feign.Request;
 import feign.codec.Decoder;
 import feign.jackson.JacksonDecoder;
@@ -107,6 +108,12 @@ class ReadOnlyClientContractTest {
 
         assertThatThrownBy(() -> client.searchItems(null, null, null, null, null, 1, 10))
                 .isInstanceOf(feign.FeignException.InternalServerError.class);
+    }
+
+    @Test
+    void defaultFeignLoggingDoesNotExposeRequestCredentialsOrKeys() {
+        assertThat(new DefaultFeignConfig().feignLoggerLevel())
+                .isEqualTo(Logger.Level.NONE);
     }
 
     private <T> T client(Class<T> type) {

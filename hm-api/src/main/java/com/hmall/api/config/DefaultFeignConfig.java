@@ -19,7 +19,11 @@ import org.springframework.context.annotation.Bean;
 public class DefaultFeignConfig {
     @Bean
     public Logger.Level feignLoggerLevel() {
-        return Logger.Level.FULL;
+        // Feign FULL logging includes Authorization/user-info and idempotency
+        // headers as well as request bodies. Keep production traffic out of
+        // logs; callers can opt into a deliberately scoped lower-level logger
+        // in a local diagnostic profile when needed.
+        return Logger.Level.NONE;
     }
 
     @Bean

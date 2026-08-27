@@ -1,11 +1,13 @@
 spring:
   application:
     name: agent-service
-  data:
-    redis:
-      host: ${AGENT_REDIS_HOST:127.0.0.1}
-      port: ${AGENT_REDIS_PORT:6379}
-      database: ${AGENT_REDIS_DATABASE:0}
+  # Spring Boot 2.7 的 Redis 自动配置和 LettuceConnectionFactory 读取
+  # spring.redis.*。这里不能写成 spring.data.redis，否则环境变量虽然能被
+  # 占位符解析，却不会进入实际 Redis 客户端，服务最终仍会尝试连接 localhost。
+  redis:
+    host: ${AGENT_REDIS_HOST:127.0.0.1}
+    port: ${AGENT_REDIS_PORT:6379}
+    database: ${AGENT_REDIS_DATABASE:0}
   cloud:
     nacos:
       server-addr: ${NACOS_SERVER_ADDR:192.168.100.128:8848}

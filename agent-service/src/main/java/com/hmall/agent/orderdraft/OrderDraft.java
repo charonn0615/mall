@@ -22,6 +22,8 @@ public class OrderDraft {
     private Instant expiresAt;
     private long version;
     private String snapshotHash;
+    /** 已提交草稿绑定的幂等键摘要，只用于安全重放校验。 */
+    private String idempotencyKeyHash;
 
     public OrderDraft() {
         // Jackson 反序列化需要无参构造方法。
@@ -56,4 +58,8 @@ public class OrderDraft {
     public void setVersion(long version) { this.version = version; }
     public String getSnapshotHash() { return snapshotHash; }
     public void setSnapshotHash(String snapshotHash) { this.snapshotHash = snapshotHash; }
+    public String getIdempotencyKeyHash() { return idempotencyKeyHash; }
+    public void setIdempotencyKeyHash(String idempotencyKeyHash) {
+        this.idempotencyKeyHash = idempotencyKeyHash;
+    }
 }

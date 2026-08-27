@@ -43,6 +43,8 @@ public class OrderDraftService {
     private static final String STATUS_FIELD = "status";
     private static final String VERSION_FIELD = "version";
     private static final String EXPIRES_AT_FIELD = "expiresAt";
+    private static final String EXPIRY_MARKER_VALUE = "1";
+    private static final long EXPIRY_MARKER_RETENTION_SECONDS = 60L;
 
     /** 确认成功时校验锁、状态和版本并完成原子状态更新。 */
     private static final RedisScript<String> SUBMIT_SCRIPT = new DefaultRedisScript<>(
@@ -110,6 +112,7 @@ public class OrderDraftService {
         String key = OrderDraftKey.of(userId, draft.getDraftId());
         try {
             writeDraft(key, draft);
+            writeExpiryMarker(key);
             return draft;
         } catch (OrderDraftException ex) {
             throw ex;
@@ -134,6 +137,15 @@ public class OrderDraftService {
             throw unavailable(ex);
         }
         if (fields == null || fields.isEmpty()) {
+            try {
+                if (Boolean.TRUE.equals(redisTemplate.hasKey(expiryMarkerKey(key)))) {
+                    throw new OrderDraftException("DRAFT_EXPIRED", "订单草稿已过期");
+                }
+            } catch (OrderDraftException ex) {
+                throw ex;
+            } catch (RuntimeException ex) {
+                throw unavailable(ex);
+            }
             throw new OrderDraftException("DRAFT_NOT_FOUND", "订单草稿不存在");
         }
 
@@ -214,6 +226,14 @@ public class OrderDraftService {
      * 都不会写入 payload，避免重试请求覆盖新的状态。</p>
      */
     public OrderDraft markSubmitted(ConfirmationLease lease) {
+        return markSubmitted(lease, null);
+    }
+
+    /**
+     * 原子提交草稿，并绑定本次确认的幂等键摘要；摘要用于后续同键重放，
+     * 不保存幂等键明文，也不改变订单服务的数据库幂等责任。
+     */
+    public OrderDraft markSubmitted(ConfirmationLease lease, String idempotencyKeyHash) {
         if (lease == null) {
             throw new OrderDraftException("DRAFT_INVALID", "确认租约无效");
         }
@@ -225,6 +245,7 @@ public class OrderDraftService {
         }
 
         current.setStatus(OrderDraftStatus.SUBMITTED);
+        current.setIdempotencyKeyHash(idempotencyKeyHash);
         current.setVersion(current.getVersion() + 1L);
         String payload = serialize(current);
         String result;
@@ -322,6 +343,19 @@ public class OrderDraftService {
         fields.put(EXPIRES_AT_FIELD, String.valueOf(draft.getExpiresAt().toEpochMilli()));
         redisTemplate.opsForHash().putAll(key, fields);
         redisTemplate.expire(key, properties.getOrderDraftTtlSeconds(), TimeUnit.SECONDS);
+    }
+
+    /** 主体 Hash 过期后短暂保留标记，以便向调用方返回稳定的过期语义。 */
+    private void writeExpiryMarker(String draftKey) {
+        String markerKey = expiryMarkerKey(draftKey);
+        long retention = (long) properties.getOrderDraftTtlSeconds()
+                + EXPIRY_MARKER_RETENTION_SECONDS;
+        redisTemplate.opsForValue().set(markerKey, EXPIRY_MARKER_VALUE,
+                retention, TimeUnit.SECONDS);
+    }
+
+    private String expiryMarkerKey(String draftKey) {
+        return draftKey + ":expiry-marker";
     }
 
     /** 从 Hash 的 payload 恢复领域对象，字段完整性由 validateLoadedDraft 负责。 */
